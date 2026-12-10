@@ -1,0 +1,19 @@
+from fastapi import FastAPI
+from app.routers import categories, expenses, reports
+app = FastAPI(
+    title="Personal Expense Tracker API",
+    description="API for managing personal expenses and categories",
+    version="1.0.0"
+)
+@app.get("/")
+def home():
+    return {
+        "message": "Welcome to Personal Expense Tracker API",
+        "status": "Running successfully"
+    }
+
+app.include_router(categories.router)
+
+
+app.include_router(expenses.router)
+app.include_router(reports.router)
