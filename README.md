@@ -2,7 +2,7 @@
 A RESTful API built with **FastAPI** and **SQLite** to manage personal expenses, organize expense categories, and generate expense summary reports.
 
 ## 1. Project Overview
-The Personal Expense Tracker API allows users to manage their daily expenses through RESTful endpoints. It provides category management, expense tracking, filtering, validation, API key security, and expense reporting.
+The Personal Expense Tracker API allows users to manage their daily expenses through RESTful endpoints. It provides category management, expense tracking, filtering, validation, user signup/login with JWT authentication, per-user data separation, and expense reporting.
 
 ## 2. Features
 - Create, retrieve, update, and delete expenses.
@@ -12,7 +12,8 @@ The Personal Expense Tracker API allows users to manage their daily expenses thr
 - Filter expenses by category and date range.
 - Support pagination for expense listing.
 - Generate expense summary reports.
-- Protect sensitive operations using API key authentication.
+- User signup and login using JWT token authentication.
+- Each user has separate categories, expenses and reports.
 - Store data locally using SQLite.
 - Handle datetime values consistently using UTC.
 - Validate request and response data using Pydantic.
@@ -28,6 +29,8 @@ The Personal Expense Tracker API allows users to manage their daily expenses thr
 - Pytest
 - Uvicorn
 - Python-dotenv
+- PyJWT (JWT authentication)
+- pwdlib with Argon2 (password hashing)
 
 ## 4. Project Structure
 
@@ -36,6 +39,7 @@ Personal_Expense_Tracker/
 │
 ├── app/
 │   ├── routers/
+│   │   ├── auth.py
 │   │   ├── categories.py
 │   │   ├── expenses.py
 │   │   └── reports.py
@@ -53,16 +57,19 @@ Personal_Expense_Tracker/
 │
 ├── tests/
 │   ├── conftest.py
+│   ├── test_auth.py
 │   ├── test_categories.py
 │   ├── test_expenses.py
-│   └── test_reports.py
+│   ├── test_reports.py
+│   └── test_user_isolation.py
 │
 ├── data/
 ├── .env.example
 ├── .gitignore
 ├── alembic.ini
 ├── requirements.txt
-└── README.md
+├── README.md
+└── SUBMISSION_NOTE.md
 ```
 
 ## 5. Installation and Setup
@@ -93,15 +100,19 @@ pip install -r requirements.txt
 
 ### Step 4: Configure environment variables
 
+### Step 4: Configure environment variables
+
 Create a `.env` file in the project root using `.env.example` as a template.
 
 Configure:
 
 ```env
 DATABASE_URL=sqlite:///./data/expenses.db
-API_KEY=your_secret_api_key_here
+JWT_SECRET_KEY=replace_with_a_long_random_secret_key
+ACCESS_TOKEN_EXPIRE_MINUTES=30
 ```
-Add the API key to the .env file before running the application.
+
+Set a long random `JWT_SECRET_KEY` in the `.env` file before running the application.
 
 ### Step 5: Run database migrations
 
@@ -136,6 +147,14 @@ http://127.0.0.1:8000/redoc
 ```
 
 ## 7. API Endpoints
+### Authentication
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/auth/signup` | Create a new account |
+| POST | `/api/auth/login` | Login and receive an access token |
+
+All other endpoints require a Bearer token and only return the logged-in user's own data.
 
 ### Categories
 
@@ -173,42 +192,51 @@ The summary endpoint accepts `start_date` and `end_date` query parameters and re
 
 **Example requests**
 
-```bash
-# create a category (protected)
+# signup
+curl -X POST http://127.0.0.1:8000/api/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user@example.com", "password": "StrongPassword123"}'
+
+# login (copy the access_token from the response)
+curl -X POST http://127.0.0.1:8000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user@example.com", "password": "StrongPassword123"}'
+
+# create a category
 curl -X POST http://127.0.0.1:8000/api/categories/ \
-  -H "X-API-Key: your_secret_api_key_here" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
   -d '{"name": "Food"}'
 
-# add an expense (protected)
+# add an expense
 curl -X POST http://127.0.0.1:8000/api/expenses/ \
-  -H "X-API-Key: your_secret_api_key_here" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
   -d '{"title": "Lunch", "amount": 500, "spent_at": "2026-12-10T13:00:00+05:00", "category_id": 1}'
 
-# list with filters (public)
-curl "http://127.0.0.1:8000/api/expenses/?category_id=1&start=2026-12-01&end=2026-12-31&limit=10"
+# list expenses with filters
+curl "http://127.0.0.1:8000/api/expenses/?category_id=1&start=2026-12-01&end=2026-12-31" \
+  -H "Authorization: Bearer YOUR_TOKEN"
 
-# summary report (public)
-curl "http://127.0.0.1:8000/api/reports/summary?start_date=2026-12-01&end_date=2026-12-31"
-```
+# summary report
+curl "http://127.0.0.1:8000/api/reports/summary?start_date=2026-12-01&end_date=2026-12-31" \
+  -H "Authorization: Bearer YOUR_TOKEN"
 
 ## 8. Authentication
-The API uses API key authentication through the `X-API-Key` HTTP header.
+## 8. Authentication
+The API uses JWT (Bearer token) authentication. No API key is needed.
 
-Protected operations include:
+1. Create an account with `POST /api/auth/signup`.
+2. Login with `POST /api/auth/login` to receive an access token.
+3. Send the token in the header of every request:
 
-- Creating categories.
-- Deleting categories.
-- Creating expenses.
-- Updating expenses.
-- Deleting expenses.
+​```text
+Authorization: Bearer <access_token>
+​```
 
-Example header:
+Passwords are stored as argon2 hashes. Tokens expire after the time set in
+`ACCESS_TOKEN_EXPIRE_MINUTES`. Every category, expense and report belongs to a
+user, so each user can only see and change their own data.
 
-```text
-X-API-Key: your_secret_api_key
-```
-
-Requests with missing or invalid API keys receive an HTTP 401 Unauthorized response.
+Requests with a missing, invalid or expired token receive an HTTP 401 Unauthorized response.
 
 ## 9. Validation and Error Handling
 The application uses Pydantic schemas and database constraints to validate incoming data.
@@ -264,6 +292,8 @@ Run individual test files:
 python -m pytest tests/test_categories.py -v
 python -m pytest tests/test_expenses.py -v
 python -m pytest tests/test_reports.py -v
+python -m pytest tests/test_auth.py -v
+python -m pytest tests/test_user_isolation.py -v
 ```
 
 ## 13. Testing

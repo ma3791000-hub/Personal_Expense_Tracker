@@ -1,4 +1,5 @@
 import pytest
+
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -35,16 +36,9 @@ def db_session():
         db.close()
         Base.metadata.drop_all(bind=test_engine)
 
+
 @pytest.fixture()
-def client(db_session, monkeypatch):
-    from app import security
-
-    monkeypatch.setattr(
-        security,
-        "API_KEY",
-        "test_api_key"
-    )
-
+def client(db_session):
     def override_get_db():
         yield db_session
 
@@ -55,3 +49,32 @@ def client(db_session, monkeypatch):
             yield test_client
     finally:
         fastapi_app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def auth_headers(client):
+    signup_response = client.post(
+        "/api/auth/signup",
+        json={
+            "email": "test@example.com",
+            "password": "TestPassword123"
+        }
+    )
+
+    assert signup_response.status_code == 201
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "test@example.com",
+            "password": "TestPassword123"
+        }
+    )
+
+    assert login_response.status_code == 200
+
+    token = login_response.json()["access_token"]
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }
